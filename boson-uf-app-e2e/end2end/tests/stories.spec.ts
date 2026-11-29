@@ -115,8 +115,12 @@ test.describe("pw-boson-stories", () => {
         .locator(".orbital-data-table__list-card-value", { hasText: "No access" }),
     ).toBeVisible({ timeout: 60_000 });
 
+    // Earlier specs leave older queued jobs, so find this one by id rather than on page 1.
     await open(page, "/boson/jobs");
-    await expect(page.getByText(shortId(seeded.fixtures.job_id)).first()).toBeVisible({
+    const jobs = page.getByTestId("boson-jobs-data-table");
+    await expect(jobs).toBeVisible({ timeout: 60_000 });
+    await jobs.getByPlaceholder("Search by job id").fill(seeded.fixtures.job_id);
+    await expect(jobs.getByTestId(`job-card-${seeded.fixtures.job_id}`)).toBeVisible({
       timeout: 60_000,
     });
     await expect(page.getByTestId(`job-cancel-${seeded.fixtures.job_id}`)).toHaveCount(0);
