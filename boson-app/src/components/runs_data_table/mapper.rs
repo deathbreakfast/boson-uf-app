@@ -41,6 +41,7 @@ pub fn run_status_from_key(key: &str) -> RunStatusDto {
         "failed" => RunStatusDto::Failed,
         "canceled" => RunStatusDto::Canceled,
         "timeout" => RunStatusDto::Timeout,
+        "refused" => RunStatusDto::Refused,
         _ => RunStatusDto::Running,
     }
 }

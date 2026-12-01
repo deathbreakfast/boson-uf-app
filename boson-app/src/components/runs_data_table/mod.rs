@@ -403,6 +403,7 @@ fn RunsToolbar(
                     <option value="success">"Succeeded"</option>
                     <option value="failed">"Failed"</option>
                     <option value="timeout">"Timed out"</option>
+                    <option value="refused">"Refused"</option>
                     <option value="canceled">"Canceled"</option>
                 </Select>
             </div>

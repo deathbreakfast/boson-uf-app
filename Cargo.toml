@@ -112,6 +112,7 @@ boson-runtime = { git = "https://github.com/unified-field-dev/boson", branch = "
 boson-backend-mem = { git = "https://github.com/unified-field-dev/boson", branch = "main" }
 boson-macros = { git = "https://github.com/unified-field-dev/boson", branch = "main" }
 boson-coordinator = { git = "https://github.com/unified-field-dev/boson-coordinator", branch = "main" }
+boson-valence-identity = { git = "https://github.com/unified-field-dev/boson-valence-identity", branch = "main" }
 higgs = { git = "https://github.com/unified-field-dev/higgs", branch = "main", default-features = false }
 valence = { package = "uf-valence", git = "https://github.com/unified-field-dev/valence", branch = "main", default-features = false, features = ["mem", "sqlite"] }
 higgs-host = { git = "https://github.com/unified-field-dev/higgs", branch = "main", default-features = false }
@@ -175,7 +176,7 @@ orbital-history = { git = "https://github.com/unified-field-dev/orbital", branch
 orbital-markdown = { git = "https://github.com/unified-field-dev/orbital", branch = "main" }
 orbital-style = { git = "https://github.com/unified-field-dev/orbital", branch = "main" }
 
-# Temporary: filtered keyset paging, counts, retry, drop, pool stats, pause and purge are on the fork's boson and
+# Temporary: filtered keyset paging, counts, retry, drop, pool stats, pause, purge and the Refused run outcome are on the fork's boson and
 # boson-coordinator main ahead of uf-dev. Drop once both reach uf-dev main.
 [patch."https://github.com/unified-field-dev/boson"]
 boson-core = { git = "https://github.com/deathbreakfast/boson", branch = "main" }
@@ -183,6 +184,10 @@ boson-runtime = { git = "https://github.com/deathbreakfast/boson", branch = "mai
 boson-macros = { git = "https://github.com/deathbreakfast/boson", branch = "main" }
 boson-backend-mem = { git = "https://github.com/deathbreakfast/boson", branch = "main" }
 boson-telemetry = { git = "https://github.com/deathbreakfast/boson", branch = "main" }
+
+# Temporary: the dispatch guard (re-check Run at dequeue) is on the fork's main ahead of uf-dev.
+[patch."https://github.com/unified-field-dev/boson-valence-identity"]
+boson-valence-identity = { git = "https://github.com/deathbreakfast/boson-valence-identity", branch = "main" }
 
 [patch."https://github.com/unified-field-dev/boson-coordinator"]
 boson-coordinator = { git = "https://github.com/deathbreakfast/boson-coordinator", branch = "main" }

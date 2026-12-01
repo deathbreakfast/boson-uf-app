@@ -32,6 +32,9 @@ pub enum RunStatusDto {
     Canceled,
     /// Attempt exceeded its time budget.
     Timeout,
+    /// Attempt refused at start: the job's actor no longer held an action the task needs.
+    /// The job ends without a retry.
+    Refused,
 }
 
 /// Summary of a registered task with effective config and aggregate stats.

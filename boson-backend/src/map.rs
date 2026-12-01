@@ -47,6 +47,7 @@ pub const fn run_status_to_dto(s: RunStatus) -> RunStatusDto {
         RunStatus::Failed => RunStatusDto::Failed,
         RunStatus::Canceled => RunStatusDto::Canceled,
         RunStatus::Timeout => RunStatusDto::Timeout,
+        RunStatus::Refused => RunStatusDto::Refused,
     }
 }
 

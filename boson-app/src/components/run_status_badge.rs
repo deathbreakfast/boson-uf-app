@@ -16,6 +16,7 @@ pub fn RunStatusBadge(
         RunStatusDto::Failed => ("Failed", BadgeAppearance::Filled, BadgeColor::Danger),
         RunStatusDto::Canceled => ("Canceled", BadgeAppearance::Outline, BadgeColor::Warning),
         RunStatusDto::Timeout => ("Timeout", BadgeAppearance::Outline, BadgeColor::Danger),
+        RunStatusDto::Refused => ("Refused", BadgeAppearance::Outline, BadgeColor::Danger),
     };
 
     view! {
