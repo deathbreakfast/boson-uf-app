@@ -24,8 +24,9 @@ test.describe("e2e.refused", () => {
     const task = seeded.fixtures.refused_task;
     await retryFromRun(page, seeded.refused!.run_id);
 
-    // Run is taken away while the retry waits; the worker then picks it up.
-    const ran = await seedAuth(page, "revoked", { revokeRefusedRun: true, runRefusedQueue: true });
+    // Run is taken away while the retry waits; the worker then picks it up. Priya can't see
+    // the task type's runs any more, so an owner (admin) looks at what happened.
+    const ran = await seedAuth(page, "admin", { revokeRefusedRun: true, runRefusedQueue: true });
     const runs = ran.worker_runs ?? [];
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe("refused");
@@ -41,7 +42,7 @@ test.describe("e2e.refused", () => {
     await expect(page.getByTestId("run-error-text")).toContainText("missing action `Run`");
 
     // No retry: the job ended, so the worker finds nothing else to run.
-    const again = await seedAuth(page, "revoked", { runRefusedQueue: true });
+    const again = await seedAuth(page, "admin", { runRefusedQueue: true });
     expect(again.worker_runs ?? []).toHaveLength(0);
   });
 
