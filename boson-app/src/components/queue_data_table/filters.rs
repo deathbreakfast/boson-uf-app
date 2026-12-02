@@ -195,7 +195,9 @@ pub fn JobsToolbar(
             })}
             <div data-testid="jobs-task-filter">
                 <Select bind=task>
-                    <option value="">"Any task"</option>
+                    <option value="" prop:selected=move || task.with(String::is_empty)>
+                        "Any task"
+                    </option>
                     {move || {
                         // Keep a linked task selectable before (or without) the names list.
                         let mut names = task_names.get();
@@ -203,11 +205,22 @@ pub fn JobsToolbar(
                         if !linked.is_empty() && !names.contains(&linked) {
                             names.insert(0, linked);
                         }
+                        // Options are rebuilt in place when the names arrive, so each one says
+                        // whether it's the chosen task; otherwise the choice lands on whatever
+                        // option now sits where the linked task was.
                         names
                             .into_iter()
                             .map(|name| {
                                 let label = name.clone();
-                                view! { <option value=name>{label}</option> }
+                                let mine = name.clone();
+                                view! {
+                                    <option
+                                        value=name
+                                        prop:selected=move || task.with(|t| *t == mine)
+                                    >
+                                        {label}
+                                    </option>
+                                }
                             })
                             .collect_view()
                     }}
