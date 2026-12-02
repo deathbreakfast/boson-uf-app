@@ -12,7 +12,9 @@ export type SeedAuthKind =
   /** Kenji, on Media platform: owns (Can edit) the media task type and queue. */
   | "kenji"
   /** Ada, on Billing engineering: owns (Can edit) the invoice task type. */
-  | "ada";
+  | "ada"
+  /** Priya: Can run on the refused-story task type, until the spec takes it away. */
+  | "revoked";
 
 export type SeedFixtures = {
   task_name: string;
@@ -31,6 +33,22 @@ export type SeedFixtures = {
   invoice_task: string;
   /** Queue Kenji's team owns. */
   media_pool: string;
+  /** Task type the refused-run spec retries. */
+  refused_task: string;
+};
+
+/** A failed job Priya queued (all three attempts used), and its last run. */
+export type RefusedSeed = {
+  job_id: string;
+  run_id: string;
+};
+
+/** A run the lab worker made from the refused-story pool. */
+export type WorkerRun = {
+  job_id: string;
+  run_id: string;
+  /** Lowercase run status, like `refused` or `success`. */
+  status: string;
 };
 
 /** Two failed jobs (all three attempts used), with their failed runs. */
@@ -84,6 +102,12 @@ export async function seedAuth(
     failListLoads?: string;
     /** Give (true) or take back (false) the media team's Can edit on its queue. */
     mediaQueueEdit?: boolean;
+    /** Give Priya back Can run on the refused-story task type and seed a failed job she queued. */
+    refusedJob?: boolean;
+    /** Take back Priya's Can run on the refused-story task type. */
+    revokeRefusedRun?: boolean;
+    /** Run every queued job in the refused-story pool (the lab's only worker). */
+    runRefusedQueue?: boolean;
   },
 ) {
   const res = await page.request.post("/api/test/seed-data", {
@@ -101,6 +125,9 @@ export async function seedAuth(
       yours_first: opts?.yoursFirst ?? false,
       fail_list_loads: opts?.failListLoads ?? null,
       media_queue_edit: opts?.mediaQueueEdit ?? null,
+      refused_job: opts?.refusedJob ?? false,
+      revoke_refused_run: opts?.revokeRefusedRun ?? false,
+      run_refused_queue: opts?.runRefusedQueue ?? false,
     },
   });
   expect(res.ok()).toBeTruthy();
@@ -111,6 +138,8 @@ export async function seedAuth(
     fixtures: SeedFixtures;
     failed: FailedSeed | null;
     runs: RunsSeed | null;
+    refused: RefusedSeed | null;
+    worker_runs: WorkerRun[] | null;
   }>;
 }
 

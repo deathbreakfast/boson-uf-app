@@ -125,7 +125,7 @@ impl RunOutcomeGroup {
     pub fn statuses(self) -> Vec<RunStatus> {
         match self {
             Self::Succeeded => vec![RunStatus::Success],
-            Self::Failed => vec![RunStatus::Failed],
+            Self::Failed => vec![RunStatus::Failed, RunStatus::Refused],
             Self::TimedOutOrCanceled => vec![RunStatus::Timeout, RunStatus::Canceled],
         }
     }
@@ -135,7 +135,7 @@ impl RunOutcomeGroup {
     pub const fn of(status: RunStatus) -> Option<Self> {
         match status {
             RunStatus::Success => Some(Self::Succeeded),
-            RunStatus::Failed => Some(Self::Failed),
+            RunStatus::Failed | RunStatus::Refused => Some(Self::Failed),
             RunStatus::Timeout | RunStatus::Canceled => Some(Self::TimedOutOrCanceled),
             RunStatus::Running => None,
         }

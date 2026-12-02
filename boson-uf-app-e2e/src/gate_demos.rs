@@ -22,6 +22,8 @@ pub const E2E_REQUESTER_USER: &str = "user:requester";
 pub const E2E_KENJI_USER: &str = "user:kenji";
 #[cfg(feature = "ssr")]
 pub const E2E_ADA_USER: &str = "user:ada";
+#[cfg(feature = "ssr")]
+pub const E2E_REVOKED_USER: &str = "user:priya";
 
 /// Session kinds for Playwright seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,8 @@ pub enum E2eAuthKind {
     Kenji,
     /// Ada, on the Billing engineering team, which owns the invoice task type.
     Ada,
+    /// Priya, who holds Can run on the refused-story task type until the spec takes it away.
+    Revoked,
 }
 
 impl E2eAuthKind {
@@ -55,6 +59,7 @@ impl E2eAuthKind {
             Self::Requester => "requester",
             Self::Kenji => "kenji",
             Self::Ada => "ada",
+            Self::Revoked => "revoked",
         }
     }
 
@@ -67,6 +72,7 @@ impl E2eAuthKind {
             "requester" => Self::Requester,
             "kenji" => Self::Kenji,
             "ada" => Self::Ada,
+            "revoked" => Self::Revoked,
             _ => Self::Anonymous,
         }
     }
@@ -82,6 +88,7 @@ impl E2eAuthKind {
             Self::Requester => Some(E2E_REQUESTER_USER),
             Self::Kenji => Some(E2E_KENJI_USER),
             Self::Ada => Some(E2E_ADA_USER),
+            Self::Revoked => Some(E2E_REVOKED_USER),
         }
     }
 
@@ -140,6 +147,14 @@ impl E2eAuthKind {
                 user_id: "ada".into(),
                 email: Some("ada@example.com".into()),
                 display_name: Some("Ada Mensah".into()),
+                avatar_url: None,
+                roles: vec!["user".into()],
+                email_verified: true,
+            }),
+            Self::Revoked => AuthSession::Authenticated(AuthenticatedUser {
+                user_id: "priya".into(),
+                email: Some("priya@example.com".into()),
+                display_name: Some("Priya Raman".into()),
                 avatar_url: None,
                 roles: vec!["user".into()],
                 email_verified: true,

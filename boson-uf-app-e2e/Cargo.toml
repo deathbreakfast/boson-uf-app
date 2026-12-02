@@ -21,6 +21,7 @@ boson-backend-mem = { workspace = true, optional = true }
 boson-coordinator = { workspace = true, optional = true }
 boson-core = { workspace = true, optional = true }
 boson-runtime = { workspace = true, optional = true, default-features = false }
+boson-valence-identity = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 console_error_panic_hook = { version = "0.1", optional = true }
 console_log = { version = "1", optional = true }
@@ -92,6 +93,7 @@ ssr = [
     "dep:boson-coordinator",
     "dep:boson-core",
     "dep:boson-runtime",
+    "dep:boson-valence-identity",
 ]
 
 [[bin]]

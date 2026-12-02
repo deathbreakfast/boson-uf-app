@@ -57,6 +57,7 @@ fn attempt_line(detail: &RunDetail) -> String {
                 line.push_str(&boson_backend::format_duration_ms(ms));
             }
         }
+        RunStatusDto::Refused => line.push_str(" · refused, it won't try again"),
         RunStatusDto::Failed | RunStatusDto::Timeout => match job_status {
             Some(JobStatusDto::Failed) => line.push_str(" · the job has no attempts left"),
             Some(JobStatusDto::Queued | JobStatusDto::Running) => {
@@ -67,6 +68,36 @@ fn attempt_line(detail: &RunDetail) -> String {
         _ => {}
     }
     line
+}
+
+/// The action a Refused run's error names (`refused: missing action `Run` on …`); "Run" when
+/// the message doesn't say.
+fn refused_action(error_message: Option<&str>) -> String {
+    error_message
+        .and_then(|msg| msg.split('`').nth(1))
+        .filter(|action| !action.is_empty())
+        .unwrap_or("Run")
+        .to_string()
+}
+
+/// Why a Refused run never started, and that the job won't try again.
+#[component]
+fn RunRefusedNotice(
+    /// Task type the run was for.
+    task_name: String,
+    /// The run's error message, which names the missing action.
+    error_message: Option<String>,
+) -> impl IntoView {
+    let action = refused_action(error_message.as_deref());
+    view! {
+        <div data-testid="run-detail-refused">
+            <MessageBar intent=MessageBarIntent::Warning>
+                {format!(
+                    "Boson refused this run: whoever queued it no longer has {action} on {task_name}. It won't try again."
+                )}
+            </MessageBar>
+        </div>
+    }
 }
 
 /// The reason a single-job Retry or Drop didn't go through.
@@ -130,7 +161,7 @@ fn RunActions(
     let is_last_failed = job.status == JobStatusDto::Failed
         && matches!(
             detail.run.status,
-            RunStatusDto::Failed | RunStatusDto::Timeout
+            RunStatusDto::Failed | RunStatusDto::Timeout | RunStatusDto::Refused
         );
     if !is_last_failed {
         return ().into_any();
@@ -388,6 +419,12 @@ pub fn BosonRunDetailPage() -> impl IntoView {
                             let attempts = d.attempts.clone();
                             let current_run_id = d.run.run_id.clone();
                             let actions_detail = d.clone();
+                            let refused = (status == RunStatusDto::Refused).then(|| view! {
+                                <RunRefusedNotice
+                                    task_name=d.run.task_name.clone()
+                                    error_message=d.run.error_message.clone()
+                                />
+                            });
                             view! {
                                 <Flex vertical=true gap=SpacingSize::Size160.flex_gap()>
                                     <Flex justify=FlexJustify::SpaceBetween align=FlexAlign::Start gap=SpacingSize::Size160.flex_gap()>
@@ -402,6 +439,7 @@ pub fn BosonRunDetailPage() -> impl IntoView {
                                         </Flex>
                                         <RunActions detail=actions_detail on_changed=on_changed />
                                     </Flex>
+                                    {refused}
                                     <RunInfoGrid detail=d />
                                     <RunAttempts attempts=attempts current_run_id=current_run_id />
                                     <OrbitalPresence
@@ -427,5 +465,22 @@ pub fn BosonRunDetailPage() -> impl IntoView {
                 </Suspense>
             </Flex>
         </ContentContainer>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refused_action;
+
+    #[test]
+    fn refused_action_reads_the_missing_action() {
+        let msg = "refused: missing action `Run` on e2e_refused_sync";
+        assert_eq!(refused_action(Some(msg)), "Run");
+    }
+
+    #[test]
+    fn refused_action_falls_back_to_run() {
+        assert_eq!(refused_action(None), "Run");
+        assert_eq!(refused_action(Some("refused")), "Run");
     }
 }
