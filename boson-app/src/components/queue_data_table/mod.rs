@@ -1,5 +1,6 @@
 mod columns;
 mod fetcher;
+mod filters;
 mod mapper;
 
 use std::collections::HashSet;
@@ -12,7 +13,7 @@ use orbital::components::{EmptyState, MessageBar, MessageBarIntent};
 use orbital::primitives::{
     DataTable, DataTableEmptyView, DataTableEvents, DataTableFeatures, DataTableHeaderChromeConfig,
     DataTableLoadingView, DataTableLocale, DataTableNoResultsView, DataTableSource,
-    DataTableToolbarConfig, PagingMode,
+    DataTableToolbarSlot, PagingMode,
 };
 
 use crate::components::{
@@ -22,8 +23,10 @@ use crate::components::{
 pub use columns::{failed_table_columns, FAILED_TABLE_COLUMNS};
 use columns::{queue_table_columns, JOBS_TABLE_COLUMNS};
 pub use fetcher::{build_jobs_fetcher, JobRows, QUEUE_TABLE_PAGE_SIZE};
+pub use filters::{JobsFilters, JobsToolbar};
 
-/// Jobs DataTable for the Active or Finished tab, with search, a status filter and Cancel.
+/// Jobs DataTable for the Active or Finished tab, with search, status, task and time
+/// Selects, and Cancel.
 #[component]
 pub fn JobsDataTable(
     /// Which tab the table lists (Active or Finished).
@@ -40,6 +43,12 @@ pub fn JobsDataTable(
     /// Whose jobs come first.
     #[prop(optional)]
     show: ShowMode,
+    /// Toolbar filters (from the URL).
+    filters: Signal<JobsFilters>,
+    /// Called with new filters when a toolbar Select changes; the page writes the URL.
+    on_filters_change: Callback<JobsFilters>,
+    /// Registered task names for the task Select.
+    task_names: Signal<Vec<String>>,
 ) -> impl IntoView {
     let navigate = use_navigate();
 
@@ -78,6 +87,7 @@ pub fn JobsDataTable(
         quick_search_placeholder: "Search by job id".to_string(),
         ..DataTableLocale::default()
     };
+    let table_filter = Signal::derive(move || Some(filters.get().to_table_filter(tab)));
 
     view! {
         <BosonDataTableShell data_testid="boson-jobs-data-table">
@@ -85,20 +95,12 @@ pub fn JobsDataTable(
                 data_source=data_source
                 paging=PagingMode::Paged
                 flex=true
-                features=DataTableFeatures::MULTI_FILTER
+                features=DataTableFeatures::empty()
                 columns=queue_table_columns(cancel_pending, on_cancel)
                 sortable=false
+                filter=table_filter
                 locale=locale
                 refresh_signal=refresh
-                toolbar_config=DataTableToolbarConfig {
-                    quick_search: true,
-                    // P7: filter panel motion deferred — DataTableFilterPanel owns Popover
-                    // internally; track upstream orbital-datagrid filter/Popover motion hook.
-                    filter_panel: true,
-                    column_picker: false,
-                    pivot: false,
-                    export_menu: false,
-                }
                 header_chrome=DataTableHeaderChromeConfig {
                     column_menu: false,
                     column_filter_button: false,
@@ -110,6 +112,14 @@ pub fn JobsDataTable(
                     ..Default::default()
                 }
             >
+                <DataTableToolbarSlot slot>
+                    <JobsToolbar
+                        tab=tab
+                        filters=filters
+                        on_change=on_filters_change
+                        task_names=task_names
+                    />
+                </DataTableToolbarSlot>
                 <DataTableLoadingView slot>
                     <BosonDataTableSkeletonRows columns=JOBS_TABLE_COLUMNS />
                 </DataTableLoadingView>

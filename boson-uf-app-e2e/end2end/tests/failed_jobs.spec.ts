@@ -39,6 +39,10 @@ test.describe("pw-boson-failed-jobs", () => {
       { timeout: 60_000 },
     );
     await expect(bulk).toHaveCount(0);
+    // The retried jobs leave Failed, so they can't be retried twice.
+    for (const id of failed.job_ids) {
+      await expect(page.getByTestId(`data-table-row-${id}`)).toHaveCount(0, { timeout: 60_000 });
+    }
 
     // The two new jobs wait under Active with the same arguments.
     await page.getByTestId("jobs-tabs").getByRole("tab", { name: "Active" }).click();

@@ -255,8 +255,8 @@ pub use page_query::{
 pub use types::{
     clamp_page_list_limit, BosonPeopleLookup, BosonPoolProvider, DashboardChartPoint,
     DashboardChartSeries, DashboardStats, GluonPoolPickRow, IdempotencyModeDto, JobActionFailure,
-    JobActionOutcome, JobStatusDto, JobSummary, ListOwnership, RateLimitPolicyDto, RetriedJob,
-    RetryPolicyDto, RunDetail, RunJobInfo, RunStatusDto, RunSummary, TaskArgumentRow,
+    JobActionOutcome, JobStatusDto, JobSummary, JobTabCounts, ListOwnership, RateLimitPolicyDto,
+    RetriedJob, RetryPolicyDto, RunDetail, RunJobInfo, RunStatusDto, RunSummary, TaskArgumentRow,
     TaskConfigDto, TaskDetail, TaskSummary, UpdateTaskConfigRequest, FAILED_JOB_RETENTION_DAYS,
     JOBS_PAGE_SIZE, MAX_PAGE_LIST_LIMIT, RUNS_PAGE_SIZE, TASKS_PAGE_SIZE,
 };

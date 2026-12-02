@@ -3,7 +3,7 @@
 pub use boson_backend::{
     clamp_page_list_limit, AttentionKind, BosonPeopleLookup, BosonPoolProvider,
     DashboardChartPoint, DashboardChartSeries, DashboardStats, FailingTaskRow, GluonPoolPickRow,
-    IdempotencyModeDto, JobActionFailure, JobActionOutcome, JobStatusDto, JobSummary,
+    IdempotencyModeDto, JobActionFailure, JobActionOutcome, JobStatusDto, JobSummary, JobTabCounts,
     ListOwnership, NeedsAttentionLine, QueueDetail, QueueStateDto, QueueSummary,
     RateLimitPolicyDto, RetriedJob, RetryPolicyDto, RunDetail, RunJobInfo, RunStatusDto,
     RunSummary, TaskArgumentRow, TaskConfigDto, TaskDetail, TaskSummary, UpdateTaskConfigRequest,

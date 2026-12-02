@@ -9,8 +9,7 @@ import type { Locator, Page, Request } from "@playwright/test";
 const VARIANTS = [
   { name: "status-filter-desktop-light", scheme: "light", viewport: { width: 1280, height: 800 }, filter: true },
   { name: "status-filter-desktop-dark", scheme: "dark", viewport: { width: 1280, height: 800 }, filter: true },
-  // The filter panel's popover opens partly off-screen at phone width, so the
-  // phone run pages the unfiltered list (also a cursor path).
+  // The phone run pages the unfiltered list (also a cursor path).
   { name: "unfiltered-phone", scheme: "light", viewport: { width: 390, height: 844 }, filter: false },
 ] as const;
 
@@ -23,13 +22,8 @@ async function selectOption(wrapper: Locator, value: string) {
 }
 
 async function filterQueued(page: Page, table: Locator) {
-  await table.getByTestId("data-table-filter-panel-trigger").click();
-  const panel = page.getByTestId("data-table-filter-panel");
-  await selectOption(panel.getByTestId("data-table-filter-rule-0-field"), "status");
-  await selectOption(panel.getByTestId("data-table-filter-rule-0-operator"), "is");
-  await panel.getByTestId("data-table-filter-rule-0-value").locator("input").fill("queued");
   const filtered = page.waitForResponse((resp) => isJobsPageRequest(resp.request()));
-  await panel.getByRole("button", { name: "Apply" }).click();
+  await selectOption(table.getByTestId("jobs-status-filter"), "queued");
   await filtered;
 }
 

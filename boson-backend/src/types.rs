@@ -171,6 +171,19 @@ pub struct JobActionOutcome {
     pub failed: Vec<JobActionFailure>,
 }
 
+/// Job counts for the Jobs page's tab labels ("Active (49)"), under the page's filters.
+///
+/// A count is `None` when the backend couldn't count that tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobTabCounts {
+    /// Waiting and running jobs.
+    pub active: Option<u64>,
+    /// Failed jobs that haven't been dropped.
+    pub failed: Option<u64>,
+    /// Succeeded and canceled jobs.
+    pub finished: Option<u64>,
+}
+
 /// Retry policy fields exposed to the UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetryPolicyDto {

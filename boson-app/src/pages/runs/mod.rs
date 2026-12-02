@@ -14,7 +14,7 @@ use orbital::primitives::{Button, ButtonAppearance, ButtonSize, Flex, FlexAlign}
 ///
 /// The Select works before they arrive, and a resource read outside a Suspense would stall
 /// the server render.
-fn use_task_names() -> Signal<Vec<String>> {
+pub(crate) fn use_task_names() -> Signal<Vec<String>> {
     let task_names = RwSignal::new(Vec::<String>::new());
     Effect::new(move |_| {
         spawn_local_scoped(async move {

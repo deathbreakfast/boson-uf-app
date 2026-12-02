@@ -87,6 +87,64 @@ test.describe("pw-boson-jobs", () => {
       "switching tabs must not reload the page",
     ).toBe(true);
   });
+
+  test("pw-boson-jobs-happy-task-link-filters", async ({ page }) => {
+    test.setTimeout(90_000);
+    const seeded = await seedAuth(page, "admin", { refreshJob: true });
+    const jobId = seeded.fixtures.job_id;
+    // The task type page's "N waiting" link.
+    await page.goto("/boson/jobs?task=e2e_echo", { waitUntil: "domcontentloaded" });
+    await waitForHydrated(page);
+    const table = page.getByTestId("boson-jobs-data-table");
+    await expect(table.getByTestId(`job-card-${jobId}`)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("jobs-task-filter").locator("select")).toHaveValue("e2e_echo");
+
+    // Another task leaves the job out, and the URL keeps the choice.
+    await page.goto("/boson/jobs?task=no.such_task", { waitUntil: "domcontentloaded" });
+    await waitForHydrated(page);
+    await expect(page.getByTestId("boson-jobs")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("No jobs match your search or filters.")).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(page.getByTestId(`job-card-${jobId}`)).toHaveCount(0);
+  });
+
+  test("pw-boson-jobs-happy-pool-link-filters", async ({ page }) => {
+    test.setTimeout(90_000);
+    const seeded = await seedAuth(page, "admin", { refreshJob: true });
+    const jobId = seeded.fixtures.job_id;
+    // A queue the job isn't on: the chip names it and the job stays out.
+    await page.goto("/boson/jobs?pool=no-such-queue", { waitUntil: "domcontentloaded" });
+    await waitForHydrated(page);
+    const chip = page.getByTestId("jobs-pool-filter-chip");
+    await expect(chip).toContainText("no-such-queue", { timeout: 60_000 });
+    await expect(page.getByText("No jobs match your search or filters.")).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // Clear drops the queue from the URL and the job comes back.
+    await chip.getByRole("button", { name: "Clear" }).click();
+    await expect(page).not.toHaveURL(/pool=/);
+    await expect(chip).toHaveCount(0);
+    await expect(page.getByTestId(`job-card-${jobId}`)).toBeVisible({ timeout: 60_000 });
+  });
+
+  test("pw-boson-jobs-happy-tab-counts", async ({ page }) => {
+    await seedAuth(page, "admin", { refreshJob: true });
+    await page.goto("/boson/jobs?task=e2e_echo", { waitUntil: "domcontentloaded" });
+    await waitForHydrated(page);
+    const tabs = page.getByTestId("jobs-tabs");
+    await expect(tabs.getByRole("tab", { name: /^Active \(\d+\)$/ })).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(tabs.getByRole("tab", { name: /^Failed \(\d+\)$/ })).toBeVisible();
+    await expect(tabs.getByRole("tab", { name: /^Finished \(\d+\)$/ })).toBeVisible();
+
+    // Switching tabs keeps the task filter.
+    await tabs.getByRole("tab", { name: /^Finished/ }).click();
+    await expect(page).toHaveURL(/tab=finished/);
+    await expect(page).toHaveURL(/task=e2e_echo/);
+  });
 });
 
 test.describe("pw-boson-jobs-phone", () => {

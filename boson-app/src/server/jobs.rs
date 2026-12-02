@@ -23,7 +23,7 @@ use super::helpers::{
 };
 #[cfg(feature = "ssr")]
 use super::types::{clamp_page_list_limit, JobActionFailure, RetriedJob, MAX_PAGE_LIST_LIMIT};
-use super::types::{JobActionOutcome, JobSummary};
+use super::types::{JobActionOutcome, JobSummary, JobTabCounts};
 
 /// What a person is doing to a job. [`authorize_job_action`] decides whether they may.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,7 +146,8 @@ fn validate_job_ids(job_ids: &[String]) -> Result<(), ServerFnError> {
 /// Start failed jobs again, each as a new queued job enqueued by the session actor.
 ///
 /// Each new job starts at attempt 1 with the same arguments and the task type's current config,
-/// and links back through `retried_from`. Jobs that can't be retried (not failed, unknown) land
+/// and links back through `retried_from`. Once the new job exists the original is dropped, so
+/// it leaves the Failed tab; if that drop fails the retry still counts and the original stays. Jobs that can't be retried (not failed, unknown) land
 /// in [`JobActionOutcome::failed`] while the rest go ahead.
 #[uf_product_macros::server]
 pub async fn retry_jobs(
@@ -180,6 +181,15 @@ pub async fn retry_jobs(
             }
             match backend.retry_job(&from_job_id, actor_json.clone()).await {
                 Ok(job_id) => {
+                    // The new job carries on from here, so the original leaves Failed and
+                    // can't be retried twice. Its runs stay, and `retried_from` still links it.
+                    if let Err(e) = backend.drop_failed_job(&from_job_id).await {
+                        tracing::warn!(
+                            job_id = %from_job_id,
+                            error = %e,
+                            "boson retry: couldn't drop the original failed job"
+                        );
+                    }
                     let pool = backend
                         .get_job(&job_id)
                         .await
@@ -336,6 +346,52 @@ pub(super) async fn fill_max_attempts<T>(
         }
         *slot = cache.get(task).copied().flatten();
     }
+}
+
+/// How many jobs each Jobs tab holds under `request`'s filter rules, for the tab labels.
+///
+/// Reads the same rules as [`list_jobs_datatable_page`] (task, pool, time range, Show), with
+/// one `count_jobs_matching` per tab (per owned task type under Only yours). Status rules and
+/// the quick search are left out, so the counts don't change while someone narrows one tab.
+#[uf_product_macros::server]
+pub async fn count_jobs_by_tab(
+    /// Filter rules from the Jobs page; only the filter is read.
+    request: PageRequest,
+) -> Result<JobTabCounts, ServerFnError> {
+    let result = async {
+        use boson_backend::JobsTab;
+
+        let ctx = higgs::Higgs::from_request().await?;
+        require_session(&ctx)?;
+        let backend = super::helpers::boson_backend()?;
+        let backend = backend.as_ref();
+
+        let mut request = request;
+        request.quick_search = None;
+        if let Some(filter) = request.filter.as_mut() {
+            filter.items.retain(|r| r.field != "status");
+        }
+        let mode = boson_backend::ShowMode::from_request(&request);
+        let owned = super::access::Ownership::from_context()
+            .owned(crate::permissions::BOSON_TASK_TYPE_KIND)
+            .await;
+        let now = chrono::Utc::now();
+        let mut counts = JobTabCounts::default();
+        for (tab, slot) in [
+            (JobsTab::Active, &mut counts.active),
+            (JobsTab::Failed, &mut counts.failed),
+            (JobsTab::Finished, &mut counts.finished),
+        ] {
+            if let Some(filter) = boson_backend::job_filter_from_request(&request, tab, now) {
+                *slot = count_owned_jobs(backend, &filter, mode, &owned).await;
+            }
+        }
+        Ok(counts)
+    }
+    .await;
+    #[cfg(feature = "ssr")]
+    trace_server_result("count_jobs_by_tab", &result, None, None, None);
+    result
 }
 
 /// Paginated jobs for one Jobs tab, with filter rules and quick search.

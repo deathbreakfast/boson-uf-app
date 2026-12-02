@@ -76,7 +76,8 @@ pub use dashboard::{
 };
 pub use gluon_pools::list_gluon_pools_for_boson_task_config;
 pub use jobs::{
-    cancel_job, drop_jobs, list_jobs_datatable_page, list_jobs_page, retry_jobs, JobAction,
+    cancel_job, count_jobs_by_tab, drop_jobs, list_jobs_datatable_page, list_jobs_page, retry_jobs,
+    JobAction,
 };
 pub use ownership::get_list_ownership;
 pub use queues::{get_queue, list_queues, pause_queue, purge_queue, resume_queue};

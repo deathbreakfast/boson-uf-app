@@ -11,14 +11,14 @@ use orbital::components::{
 use orbital::primitives::{
     Button, ButtonAppearance, DataTable, DataTableEmptyView, DataTableEvents, DataTableFeatures,
     DataTableHeaderChromeConfig, DataTableLoadingView, DataTableLocale, DataTableNoResultsView,
-    DataTableSelectionMode, DataTableSource, DataTableToolbarConfig, Flex, FlexAlign, FlexWrap,
+    DataTableSelectionMode, DataTableSource, DataTableToolbarSlot, Flex, FlexAlign, FlexWrap,
     PagingMode,
 };
 
 use crate::components::{
     build_jobs_fetcher, failed_table_columns, track_load_error, BosonCardContent,
-    BosonDataTableShell, BosonDataTableSkeletonRows, JobRows, LoadError, TableLoadError,
-    FAILED_TABLE_COLUMNS, QUEUE_TABLE_PAGE_SIZE,
+    BosonDataTableShell, BosonDataTableSkeletonRows, JobRows, JobsFilters, JobsToolbar, LoadError,
+    TableLoadError, FAILED_TABLE_COLUMNS, QUEUE_TABLE_PAGE_SIZE,
 };
 use crate::errors::friendly_error;
 use crate::server::{drop_jobs, retry_jobs, JobSummary};
@@ -93,6 +93,12 @@ pub fn FailedJobsPanel(
     /// Whose failed jobs come first.
     #[prop(optional)]
     show: ShowMode,
+    /// Toolbar filters (from the URL).
+    filters: Signal<JobsFilters>,
+    /// Called with new filters when a toolbar Select changes; the page writes the URL.
+    on_filters_change: Callback<JobsFilters>,
+    /// Registered task names for the task Select.
+    task_names: Signal<Vec<String>>,
 ) -> impl IntoView {
     let selected = RwSignal::new(HashSet::<String>::new());
     let targets = RwSignal::new(Vec::<String>::new());
@@ -161,6 +167,9 @@ pub fn FailedJobsPanel(
                 card_class=card_class
                 card_content_class=card_content_class
                 show=show
+                filters=filters
+                on_filters_change=on_filters_change
+                task_names=task_names
             />
             <Caption1>
                 {format!(
@@ -228,6 +237,7 @@ fn FailedBulkBar(
 
 /// The failed jobs table: multi-select, with Retry and Drop on each row.
 #[component]
+#[allow(clippy::too_many_arguments)]
 fn FailedJobsTable(
     rows: JobRows,
     refresh: RwSignal<u32>,
@@ -237,6 +247,9 @@ fn FailedJobsTable(
     card_class: String,
     card_content_class: String,
     show: ShowMode,
+    filters: Signal<JobsFilters>,
+    on_filters_change: Callback<JobsFilters>,
+    task_names: Signal<Vec<String>>,
 ) -> impl IntoView {
     let load_error: LoadError = RwSignal::new(None);
     let on_retry = Callback::new(move |()| refresh.update(|n| *n += 1));
@@ -249,6 +262,7 @@ fn FailedJobsTable(
         quick_search_placeholder: "Search by job id".to_string(),
         ..DataTableLocale::default()
     };
+    let table_filter = Signal::derive(move || Some(filters.get().to_table_filter(JobsTab::Failed)));
 
     view! {
         <Card class=card_class>
@@ -264,14 +278,8 @@ fn FailedJobsTable(
                         locale=locale
                         selection_mode=DataTableSelectionMode::Multiselect
                         selection=Signal::derive(move || Some(selected.get()))
+                        filter=table_filter
                         refresh_signal=Signal::derive(move || refresh.get())
-                        toolbar_config=DataTableToolbarConfig {
-                            quick_search: true,
-                            filter_panel: false,
-                            column_picker: false,
-                            pivot: false,
-                            export_menu: false,
-                        }
                         header_chrome=DataTableHeaderChromeConfig {
                             column_menu: false,
                             column_filter_button: false,
@@ -287,6 +295,14 @@ fn FailedJobsTable(
                             ..Default::default()
                         }
                     >
+                        <DataTableToolbarSlot slot>
+                            <JobsToolbar
+                                tab=JobsTab::Failed
+                                filters=filters
+                                on_change=on_filters_change
+                                task_names=task_names
+                            />
+                        </DataTableToolbarSlot>
                         <DataTableLoadingView slot>
                             <BosonDataTableSkeletonRows columns=FAILED_TABLE_COLUMNS />
                         </DataTableLoadingView>
@@ -301,7 +317,7 @@ fn FailedJobsTable(
                         <DataTableNoResultsView slot>
                             <TableLoadError error=load_error noun="failed jobs" on_retry=on_retry>
                                 <MessageBar intent=MessageBarIntent::Info>
-                                    "No failed jobs match your search."
+                                    "No failed jobs match your search or filters."
                                 </MessageBar>
                             </TableLoadError>
                         </DataTableNoResultsView>
