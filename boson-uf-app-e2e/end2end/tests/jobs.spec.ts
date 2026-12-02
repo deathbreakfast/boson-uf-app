@@ -88,50 +88,58 @@ test.describe("pw-boson-jobs", () => {
     ).toBe(true);
   });
 
+  // These use the yours-first seed's fixed-id jobs (upserted, dated after every other job), so
+  // they add no queued jobs that would push other specs' jobs off Active's first page.
   test("pw-boson-jobs-happy-task-link-filters", async ({ page }) => {
     test.setTimeout(90_000);
-    const seeded = await seedAuth(page, "admin", { refreshJob: true });
-    const jobId = seeded.fixtures.job_id;
+    const seeded = await seedAuth(page, "admin", { yoursFirst: true });
+    const task = seeded.fixtures.media_task;
     // The task type page's "N waiting" link.
-    await page.goto("/boson/jobs?task=e2e_echo", { waitUntil: "domcontentloaded" });
+    await page.goto(`/boson/jobs?task=${encodeURIComponent(task)}`, {
+      waitUntil: "domcontentloaded",
+    });
     await waitForHydrated(page);
     const table = page.getByTestId("boson-jobs-data-table");
-    await expect(table.getByTestId(`job-card-${jobId}`)).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("jobs-task-filter").locator("select")).toHaveValue("e2e_echo");
+    await expect(table.getByTestId("job-card-e2e-yf-media-00")).toBeVisible({ timeout: 60_000 });
+    await expect(table.locator('[data-testid^="job-card-e2e-yf-inv-"]')).toHaveCount(0);
+    await expect(page.getByTestId("jobs-task-filter").locator("select")).toHaveValue(task);
 
-    // Another task leaves the job out, and the URL keeps the choice.
+    // A task with no jobs: the no-match bar, and the URL keeps the choice.
     await page.goto("/boson/jobs?task=no.such_task", { waitUntil: "domcontentloaded" });
     await waitForHydrated(page);
-    await expect(page.getByTestId("boson-jobs")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("No jobs match your search or filters.")).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByTestId(`job-card-${jobId}`)).toHaveCount(0);
+    await expect(page).toHaveURL(/task=no\.such_task/);
   });
 
   test("pw-boson-jobs-happy-pool-link-filters", async ({ page }) => {
     test.setTimeout(90_000);
-    const seeded = await seedAuth(page, "admin", { refreshJob: true });
-    const jobId = seeded.fixtures.job_id;
-    // A queue the job isn't on: the chip names it and the job stays out.
-    await page.goto("/boson/jobs?pool=no-such-queue", { waitUntil: "domcontentloaded" });
+    const seeded = await seedAuth(page, "admin", { yoursFirst: true });
+    const pool = seeded.fixtures.media_pool;
+    // The run page's queue link: the chip names the queue and only its jobs are listed.
+    await page.goto(`/boson/jobs?pool=${encodeURIComponent(pool)}`, {
+      waitUntil: "domcontentloaded",
+    });
     await waitForHydrated(page);
     const chip = page.getByTestId("jobs-pool-filter-chip");
-    await expect(chip).toContainText("no-such-queue", { timeout: 60_000 });
-    await expect(page.getByText("No jobs match your search or filters.")).toBeVisible({
-      timeout: 60_000,
-    });
+    await expect(chip).toContainText(pool, { timeout: 60_000 });
+    const table = page.getByTestId("boson-jobs-data-table");
+    await expect(table.getByTestId("job-card-e2e-yf-media-00")).toBeVisible({ timeout: 60_000 });
+    await expect(table.locator('[data-testid^="job-card-e2e-yf-inv-"]')).toHaveCount(0);
 
-    // Clear drops the queue from the URL and the job comes back.
+    // Clear drops the queue from the URL.
     await chip.getByRole("button", { name: "Clear" }).click();
     await expect(page).not.toHaveURL(/pool=/);
     await expect(chip).toHaveCount(0);
-    await expect(page.getByTestId(`job-card-${jobId}`)).toBeVisible({ timeout: 60_000 });
   });
 
   test("pw-boson-jobs-happy-tab-counts", async ({ page }) => {
-    await seedAuth(page, "admin", { refreshJob: true });
-    await page.goto("/boson/jobs?task=e2e_echo", { waitUntil: "domcontentloaded" });
+    const seeded = await seedAuth(page, "admin", { yoursFirst: true });
+    const task = seeded.fixtures.media_task;
+    await page.goto(`/boson/jobs?task=${encodeURIComponent(task)}`, {
+      waitUntil: "domcontentloaded",
+    });
     await waitForHydrated(page);
     const tabs = page.getByTestId("jobs-tabs");
     await expect(tabs.getByRole("tab", { name: /^Active \(\d+\)$/ })).toBeVisible({
@@ -143,7 +151,7 @@ test.describe("pw-boson-jobs", () => {
     // Switching tabs keeps the task filter.
     await tabs.getByRole("tab", { name: /^Finished/ }).click();
     await expect(page).toHaveURL(/tab=finished/);
-    await expect(page).toHaveURL(/task=e2e_echo/);
+    await expect(page).toHaveURL(new RegExp(`task=${task}`));
   });
 });
 
