@@ -6,10 +6,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use boson_backend_mem::MemQueueBackend;
 use boson_coordinator::{BosonCoordinatorBackend, CoordinatorAdapter};
 use boson_core::{
-    ExecutionContext, Job, JobStatus, JsonExecutionContextFactory, QueueBackend, QueueRouter, Run,
-    RunStatus,
+    BosonError, ExecutionContext, Job, JobStatus, QueueBackend, QueueRouter, Run, RunStatus,
 };
-use boson_runtime::{Boson, TaskDefaults, TaskDescriptor, TaskRegistry};
+use boson_runtime::{
+    Boson, ManualWorker, TaskDefaults, TaskDescriptor, TaskRegistry, WorkerSettings,
+};
+use boson_valence_identity::{DispatchGuard, ValenceExecutionContextFactory};
 use chrono::Utc;
 use gauge::manifest_sync::{
     sync_permission_manifests, PermissionDomainInput, PermissionInput, PermissionManifestInput,
@@ -29,6 +31,8 @@ struct E2eState {
     higgs: Arc<HiggsConfig>,
     boson_backend: Arc<dyn BosonCoordinatorBackend>,
     queue: Arc<MemQueueBackend>,
+    /// Drains [`E2E_REFUSED_POOL`] only, when the refused-run spec asks.
+    refused_worker: ManualWorker,
     default_backend_key: String,
     fixtures: Mutex<FixtureIds>,
 }
@@ -68,6 +72,13 @@ pub const E2E_INVOICE_TASK_NAME: &str = "e2e_invoice_sync";
 /// Queue the Media platform team owns (Can edit).
 pub const E2E_MEDIA_POOL: &str = "e2e-media";
 
+/// Task type the refused-run spec retries, then takes Run away from before it starts.
+pub const E2E_REFUSED_TASK_NAME: &str = "e2e_refused_sync";
+
+/// Pool [`E2E_REFUSED_TASK_NAME`] runs in. The lab's one worker drains this pool and no other,
+/// so the jobs other specs queue stay queued.
+pub const E2E_REFUSED_POOL: &str = "e2e-refused";
+
 /// Signature of [`E2E_TASK_NAME`]: a description and one described argument, so the task
 /// type page has an Arguments table to show.
 const E2E_ECHO_SIGNATURE: &str = r#"{"description":"Echoes its input back. Used by the end-to-end tests.","properties":{"batch":{"type":"string","description":"The batch to echo, like batch-0042."}}}"#;
@@ -87,6 +98,7 @@ fn e2e_task_registry() -> TaskRegistry {
         E2E_LIMITED_TASK_NAME,
         E2E_MEDIA_TASK_NAME,
         E2E_INVOICE_TASK_NAME,
+        E2E_REFUSED_TASK_NAME,
     ] {
         let desc: &'static TaskDescriptor =
             Box::leak(Box::new(TaskDescriptor::new(name, e2e_echo_invoke)));
@@ -252,6 +264,10 @@ pub const E2E_KENJI_USER: &str = "kenji";
 /// [`E2E_INVOICE_TASK_NAME`].
 pub const E2E_ADA_USER: &str = "ada";
 
+/// Priya holds Can run on [`E2E_REFUSED_TASK_NAME`] (a direct grant, no team) until the
+/// refused-run spec takes it away.
+pub const E2E_REVOKED_USER: &str = "priya";
+
 /// Every task type and queue the lab declares, for `owned_by` to check one by one. Queues the
 /// suite makes on the fly join through [`ensure_queue_bundle`].
 static KNOWN_QUEUES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -327,7 +343,7 @@ async fn seed_resource_access(system: &Valence, owner: &Valence, registry: &Task
     ensure_boson_resource_bundles(
         system,
         &task_names,
-        ["global", E2E_POOL, E2E_MEDIA_POOL],
+        ["global", E2E_POOL, E2E_MEDIA_POOL, E2E_REFUSED_POOL],
         BOSON_ADMINS_GROUP_ID,
     )
     .await
@@ -397,6 +413,62 @@ async fn seed_resource_access(system: &Valence, owner: &Valence, registry: &Task
     set_media_queue_edit(owner, true)
         .await
         .expect("the media team can edit the media queue");
+    set_revoked_run(owner, true)
+        .await
+        .expect("priya can run the refused-story task type");
+}
+
+/// Give or take back Priya's Can run on [`E2E_REFUSED_TASK_NAME`], granted by `owner`.
+async fn set_revoked_run(owner: &Valence, run: bool) -> anyhow::Result<()> {
+    use boson_app::permissions::BOSON_TASK_TYPE;
+    use gauge::resource_permissions::{remove_principal, roles::Role, set_principal_role};
+    use gauge::types::PrincipalKind;
+
+    let priya = (PrincipalKind::User, E2E_REVOKED_USER);
+    if run {
+        set_principal_role(
+            owner,
+            BOSON_TASK_TYPE,
+            E2E_REFUSED_TASK_NAME,
+            priya,
+            Role::Run,
+        )
+        .await?;
+    } else {
+        remove_principal(owner, BOSON_TASK_TYPE, E2E_REFUSED_TASK_NAME, priya).await?;
+    }
+    Ok(())
+}
+
+/// Re-checks Run on the job's task type when a job starts, as the actor that queued it.
+///
+/// Gauge's check is async and [`DispatchGuard::may_run`] is not, and the lab host runs a
+/// current-thread runtime, so the check runs to completion on a scoped thread with its own
+/// runtime. The lab's Valence backends are in memory, so nothing it awaits belongs to the
+/// host runtime.
+struct GaugeRunGuard;
+
+impl DispatchGuard for GaugeRunGuard {
+    fn may_run(&self, valence: &Valence, task_type: &str) -> Result<bool, BosonError> {
+        use boson_app::permissions::BOSON_TASK_TYPE;
+        use gauge::resource_permissions::{permission_name, ResourceAction};
+
+        let name = permission_name(BOSON_TASK_TYPE, task_type, ResourceAction::Run);
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| BosonError::internal(format!("start the Run check: {e}")))?;
+                    runtime
+                        .block_on(gauge::service::actor_can(valence, &name))
+                        .map_err(|e| BosonError::internal(format!("check Run: {e:#}")))
+                })
+                .join()
+                .map_err(|_| BosonError::internal("the Run check panicked"))?
+        })
+    }
 }
 
 /// Give or take back the Media platform team's Can edit on [`E2E_MEDIA_POOL`], granted by
@@ -584,6 +656,7 @@ pub async fn init_e2e_valence() {
     seed_user(E2E_REQUESTER_USER, true, &system).await;
     seed_user(E2E_KENJI_USER, true, &system).await;
     seed_user(E2E_ADA_USER, true, &system).await;
+    seed_user(E2E_REVOKED_USER, true, &system).await;
     seed_super_user_with_member(&system, "admin").await;
 
     sync_permission_manifests(&system, &[boson_admin_manifest()])
@@ -606,11 +679,28 @@ pub async fn init_e2e_valence() {
     let queue_backend: Arc<dyn QueueBackend> = Arc::clone(&queue) as Arc<dyn QueueBackend>;
     QueueRouter::set_global(QueueRouter::with_default(Arc::clone(&queue_backend)));
 
+    let identity = ValenceExecutionContextFactory::new(Arc::new(RouterValenceFactory::new(
+        Arc::clone(&router),
+        RouterValenceFactoryConfig::new(default_key.clone())
+            .actor_json_policy(external_actor_json_policy()),
+    )))
+    .with_dispatch_guard(Arc::new(GaugeRunGuard));
+    let registry = Arc::new(registry);
+    let refused_worker = ManualWorker::new(
+        Arc::clone(&queue_backend),
+        Arc::clone(&registry),
+        Arc::new(identity.clone()),
+        WorkerSettings {
+            worker_pools: Some(vec![E2E_REFUSED_POOL.to_string()]),
+            ..WorkerSettings::embedded()
+        },
+    );
+
     let boson = Arc::new(
         Boson::builder()
             .queue_backend_from_global()
-            .execution_context_factory(JsonExecutionContextFactory)
-            .registry(std::sync::Arc::new(registry))
+            .execution_context_factory(identity)
+            .registry(registry)
             .without_worker()
             .build_manual()
             .expect("e2e Boson")
@@ -623,6 +713,16 @@ pub async fn init_e2e_valence() {
     let fixtures = bootstrap_boson_fixtures(boson_backend.as_ref(), queue.as_ref())
         .await
         .expect("bootstrap boson fixtures");
+    // A retry takes its pool from the stored config; keep the refused story in its own pool.
+    let mut refused_config = boson_backend
+        .get_task_config(E2E_REFUSED_TASK_NAME)
+        .await
+        .expect("refused task config");
+    refused_config.pool = E2E_REFUSED_POOL.to_string();
+    boson_backend
+        .upsert_task_config(refused_config)
+        .await
+        .expect("pin the refused task type to its pool");
 
     let factory: Arc<dyn HiggsValenceFactory> = Arc::new(HiggsFactory(RouterValenceFactory::new(
         Arc::clone(&router),
@@ -643,6 +743,7 @@ pub async fn init_e2e_valence() {
         higgs,
         boson_backend,
         queue,
+        refused_worker,
         default_backend_key: default_key,
         fixtures: Mutex::new(fixtures),
     });
@@ -1002,4 +1103,94 @@ pub fn e2e_system_valence() -> Valence {
         })
         .build()
         .expect("system valence")
+}
+
+/// What the refused-run spec seeds: a failed job that ran as Priya, and its last run.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RefusedSeed {
+    pub job_id: String,
+    pub run_id: String,
+}
+
+/// Give Priya back Can run on [`E2E_REFUSED_TASK_NAME`], then upsert a failed job of it that
+/// she queued, with three failed runs. Ids are new on every call, so a repeat run starts clean.
+pub async fn seed_refused_job() -> anyhow::Result<RefusedSeed> {
+    set_revoked_run(&e2e_admin_valence(), true).await?;
+    let queue = e2e_queue();
+    let now = Utc::now();
+    let job_id = format!("e2e-refused-job-{}", uuid_suffix());
+    let mut job = Job::new(
+        E2E_REFUSED_TASK_NAME,
+        serde_json::json!({"User": {"user_id": E2E_REVOKED_USER}}),
+        serde_json::json!({"batch": "batch-0311"}),
+        1,
+        E2E_REFUSED_POOL,
+        0,
+        None,
+    );
+    job.job_id.clone_from(&job_id);
+    job.created_at = now - chrono::Duration::minutes(10);
+    job.status = JobStatus::Failed;
+    job.attempt = 3;
+    queue.upsert_job(&job).await?;
+
+    let mut run_id = String::new();
+    for attempt in 1..=3_i32 {
+        let mut run = Run::new(&job_id, E2E_REFUSED_TASK_NAME, attempt);
+        run.run_id = format!("{job_id}-run-{attempt}");
+        run.started_at = now - chrono::Duration::minutes(i64::from(8 - 2 * attempt));
+        run.finished_at = Some(run.started_at + chrono::Duration::seconds(30));
+        run.duration_ms = Some(30_000);
+        run.status = RunStatus::Failed;
+        run.error_message = Some(format!(
+            "ledger sync failed on attempt {attempt}: ledger API timed out"
+        ));
+        queue.upsert_run(&run).await?;
+        run_id = run.run_id;
+    }
+    Ok(RefusedSeed { job_id, run_id })
+}
+
+/// Take back Priya's Can run on [`E2E_REFUSED_TASK_NAME`], as `admin`.
+pub async fn revoke_refused_run() -> anyhow::Result<()> {
+    set_revoked_run(&e2e_admin_valence(), false).await
+}
+
+/// One run the lab worker made from [`E2E_REFUSED_POOL`].
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WorkerRun {
+    pub job_id: String,
+    pub run_id: String,
+    pub status: String,
+}
+
+/// Run every queued job in [`E2E_REFUSED_POOL`] and return the runs that made.
+pub async fn run_refused_queue() -> anyhow::Result<Vec<WorkerRun>> {
+    let queue = e2e_queue();
+    let jobs = queue
+        .list_queued_for_pool_sorted(E2E_REFUSED_POOL, 50)
+        .await?;
+    let worker = &state().refused_worker;
+    for _ in 0..jobs.len() {
+        if !worker.try_run_next().await {
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    for job in jobs {
+        for run in queue.list_runs(Some(&job.job_id), 0, 10).await? {
+            out.push(WorkerRun {
+                job_id: job.job_id.clone(),
+                run_id: run.run_id,
+                status: run.status.to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn e2e_admin_valence() -> Valence {
+    e2e_system_valence().with_actor(Actor::User {
+        user_id: "admin".to_string(),
+    })
 }

@@ -6,17 +6,18 @@ use serde::Deserialize;
 
 use crate::e2e_valence::{
     approve_pending_requests, e2e_fixtures, media_queue_edit, refresh_queue_job,
-    reset_requester_access, seed_failed_job, seed_failed_jobs, seed_filter_runs, seed_limited_task,
-    seed_ops, seed_paging_jobs, seed_yours_first, store_fixtures, OpsSeed, E2E_INVOICE_TASK_NAME,
+    reset_requester_access, revoke_refused_run, run_refused_queue, seed_failed_job,
+    seed_failed_jobs, seed_filter_runs, seed_limited_task, seed_ops, seed_paging_jobs,
+    seed_refused_job, seed_yours_first, store_fixtures, OpsSeed, E2E_INVOICE_TASK_NAME,
     E2E_LIMITED_ACTIVE, E2E_LIMITED_TASK_NAME, E2E_MEDIA_POOL, E2E_MEDIA_TASK_NAME,
-    E2E_SETTINGS_TASK_NAME,
+    E2E_REFUSED_TASK_NAME, E2E_SETTINGS_TASK_NAME,
 };
 use crate::gate_demos::{write_e2e_auth_kind, E2eAuthKind};
 
 #[derive(Debug, Deserialize)]
 pub struct SeedRequest {
     /// `anonymous` | `admin` | `outsider` | `unverified` | `runner` | `requester` | `kenji` |
-    /// `ada`
+    /// `ada` | `revoked`
     #[serde(default = "default_auth")]
     pub auth: String,
     /// When true, enqueue a fresh queued job for cancel specs.
@@ -57,6 +58,16 @@ pub struct SeedRequest {
     /// When set, give (`true`) or take back (`false`) the media team's Can edit on its queue.
     #[serde(default)]
     pub media_queue_edit: Option<bool>,
+    /// When true, give Priya back Can run on the refused-story task type and upsert a failed
+    /// job of it that she queued.
+    #[serde(default)]
+    pub refused_job: bool,
+    /// When true, take back Priya's Can run on the refused-story task type.
+    #[serde(default)]
+    pub revoke_refused_run: bool,
+    /// When true, run every queued job in the refused-story pool (after `revoke_refused_run`).
+    #[serde(default)]
+    pub run_refused_queue: bool,
 }
 
 fn default_auth() -> String {
@@ -80,7 +91,8 @@ pub async fn seed_data(
         | E2eAuthKind::Runner
         | E2eAuthKind::Requester
         | E2eAuthKind::Kenji
-        | E2eAuthKind::Ada => {
+        | E2eAuthKind::Ada
+        | E2eAuthKind::Revoked => {
             boson_app::e2e_lab::set_email_verified_override(Some(true));
         }
         E2eAuthKind::Unverified => {
@@ -168,6 +180,29 @@ pub async fn seed_data(
         })?;
     }
 
+    let refused = if body.refused_job {
+        Some(seed_refused_job().await.map_err(|e| {
+            log::error!("seed refused_job failed: {e:#}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?)
+    } else {
+        None
+    };
+    if body.revoke_refused_run {
+        revoke_refused_run().await.map_err(|e| {
+            log::error!("seed revoke_refused_run failed: {e:#}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    }
+    let worker_runs = if body.run_refused_queue {
+        Some(run_refused_queue().await.map_err(|e| {
+            log::error!("seed run_refused_queue failed: {e:#}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?)
+    } else {
+        None
+    };
+
     let approved = if body.approve_requests {
         approve_pending_requests().await.map_err(|e| {
             log::error!("seed approve_requests failed: {e:#}");
@@ -182,6 +217,8 @@ pub async fn seed_data(
         "approved": approved,
         "failed": failed,
         "runs": runs,
+        "refused": refused,
+        "worker_runs": worker_runs,
         "auth": kind.as_str(),
         "fixtures": {
             "task_name": fixtures.task_name,
@@ -194,6 +231,7 @@ pub async fn seed_data(
             "media_task": E2E_MEDIA_TASK_NAME,
             "invoice_task": E2E_INVOICE_TASK_NAME,
             "media_pool": E2E_MEDIA_POOL,
+            "refused_task": E2E_REFUSED_TASK_NAME,
         }
     })))
 }

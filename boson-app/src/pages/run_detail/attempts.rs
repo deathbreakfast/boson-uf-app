@@ -12,7 +12,7 @@ const fn step_status(status: RunStatusDto) -> StepStatus {
     match status {
         RunStatusDto::Running => StepStatus::Active,
         RunStatusDto::Success => StepStatus::Done,
-        RunStatusDto::Failed | RunStatusDto::Timeout => StepStatus::Failed,
+        RunStatusDto::Failed | RunStatusDto::Timeout | RunStatusDto::Refused => StepStatus::Failed,
         RunStatusDto::Canceled => StepStatus::Skipped,
     }
 }

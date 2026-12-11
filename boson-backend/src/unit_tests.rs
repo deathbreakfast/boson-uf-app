@@ -1206,3 +1206,30 @@ fn show_caption_names_teams() {
         "Your teams own no queues here, so this shows everyone's."
     );
 }
+
+#[test]
+fn refused_run_maps_to_refused_dto_happy_path() {
+    assert_eq!(run_status_to_dto(RunStatus::Refused), RunStatusDto::Refused);
+    assert_eq!(run_status_key(RunStatusDto::Refused), "refused");
+    let json = serde_json::to_string(&RunStatusDto::Refused).expect("serialize");
+    assert_eq!(json, "\"refused\"");
+}
+
+#[test]
+fn run_filter_reads_refused_status_happy_path() {
+    let now = Utc.with_ymd_and_hms(2026, 11, 26, 12, 0, 0).unwrap();
+    let request = rules_request(vec![("status", "refused")], None);
+    let filter = run_filter_from_request(&request, None, now);
+    assert_eq!(filter.statuses, vec![RunStatus::Refused]);
+}
+
+#[test]
+fn refused_runs_count_as_failed_on_the_chart_happy_path() {
+    assert_eq!(
+        RunOutcomeGroup::of(RunStatus::Refused),
+        Some(RunOutcomeGroup::Failed)
+    );
+    assert!(RunOutcomeGroup::Failed
+        .statuses()
+        .contains(&RunStatus::Refused));
+}

@@ -37,6 +37,7 @@ pub const fn run_status_key(status: RunStatusDto) -> &'static str {
         RunStatusDto::Failed => "failed",
         RunStatusDto::Canceled => "canceled",
         RunStatusDto::Timeout => "timeout",
+        RunStatusDto::Refused => "refused",
     }
 }
 
@@ -59,6 +60,7 @@ fn parse_run_status(key: &str) -> Option<RunStatus> {
         "failed" => Some(RunStatus::Failed),
         "canceled" => Some(RunStatus::Canceled),
         "timeout" => Some(RunStatus::Timeout),
+        "refused" => Some(RunStatus::Refused),
         _ => None,
     }
 }
