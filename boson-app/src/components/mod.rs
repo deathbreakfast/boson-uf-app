@@ -40,8 +40,8 @@ pub use job_status_badge::JobStatusBadge;
 pub use motion::{boson_error_reveal_motion, boson_kpi_enter_motion};
 pub use owner_cell::{owner_column, owner_fields};
 pub use queue_data_table::{
-    build_jobs_fetcher, failed_table_columns, JobRows, JobsDataTable, FAILED_TABLE_COLUMNS,
-    QUEUE_TABLE_PAGE_SIZE,
+    build_jobs_fetcher, failed_table_columns, JobRows, JobsDataTable, JobsFilters, JobsToolbar,
+    FAILED_TABLE_COLUMNS, QUEUE_TABLE_PAGE_SIZE,
 };
 pub use run_status_badge::RunStatusBadge;
 pub use runs_data_table::{short_id_link, RunsDataTable, RunsFilters, RunsTableScope};
