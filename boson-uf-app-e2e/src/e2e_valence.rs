@@ -637,6 +637,11 @@ pub async fn init_e2e_valence() {
         router_key(gauge::embedded_surreal::LOGICAL_NAME, SQLITE_ENGINE_ID),
         Arc::clone(&backend),
     );
+    // boson-app's own tables (`boson_task_config_change`) live in the SQLite `default` database.
+    router.register(
+        router_key("default", SQLITE_ENGINE_ID),
+        Arc::clone(&backend),
+    );
     let router = Arc::new(router);
     let default_key = router_key(gauge::embedded_surreal::LOGICAL_NAME, MEM_ENGINE_ID);
 
@@ -947,6 +952,8 @@ fn uuid_suffix() -> String {
 
 /// User id the failed-job fixture runs as; [`e2e_people_lookup`] names it.
 pub const E2E_PERSON_ID: &str = "e2e-user-ada";
+/// Display name the people lookup gives the `admin` e2e user.
+pub const E2E_ADMIN_NAME: &str = "Ines Okoro";
 
 /// Failed job the run detail spec opens: three failed attempts, no attempts left.
 pub const E2E_FAILED_JOB_ID: &str = "e2e-failed-job-0087";
@@ -1020,7 +1027,12 @@ struct E2ePeople;
 
 impl boson_app::BosonPeopleLookup for E2ePeople {
     fn display_name(&self, user_id: &str) -> Option<String> {
-        (user_id == E2E_PERSON_ID).then(|| "Ada Mensah".to_string())
+        match user_id {
+            E2E_PERSON_ID => Some("Ada Mensah".to_string()),
+            // Names the task page's "Changed by … on …" after admin saves settings.
+            "admin" => Some(E2E_ADMIN_NAME.to_string()),
+            _ => None,
+        }
     }
 }
 

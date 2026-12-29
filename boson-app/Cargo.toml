@@ -53,6 +53,8 @@ valence = { workspace = true, optional = true }
 higgs = { workspace = true, optional = true }
 gauge = { workspace = true, optional = true }
 lepton-auth = { workspace = true, optional = true }
+lepton = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
 leptos-use = { workspace = true, default-features = false, features = ["use_interval_fn"], optional = true }
 tracing = { workspace = true, optional = true }
 
@@ -93,9 +95,18 @@ ssr = [
     "gauge/ssr",
     "dep:lepton-auth",
     "lepton-auth/ssr",
+    "dep:lepton",
+    "dep:async-trait",
+    "lepton/ssr",
     "dep:uf-product",
     "uf-product/ssr",
     "orbital-paging/ssr",
     "dep:inventory",
     "dep:tracing",
 ]
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[build-dependencies]
+valence-codegen = { workspace = true }

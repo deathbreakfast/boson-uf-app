@@ -332,6 +332,7 @@ dependencies = [
 name = "boson-app"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "boson-backend",
  "boson-coordinator",
@@ -343,6 +344,7 @@ dependencies = [
  "icondata",
  "icondata_core",
  "inventory",
+ "lepton",
  "lepton-auth",
  "lepton-shell",
  "leptos",
@@ -362,12 +364,14 @@ dependencies = [
  "orbital-ui",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
  "turf",
  "uf-integrations",
  "uf-product",
  "uf-product-macros",
  "uf-valence",
+ "uf-valence-codegen",
 ]
 
 [[package]]

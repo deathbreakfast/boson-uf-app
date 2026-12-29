@@ -56,6 +56,16 @@ test.describe("pw-boson-task-config", () => {
       timeout: 60_000,
     });
     await expect(field(page, "task-config-max-in-flight")).toHaveValue("10");
+
+    // The overview's settings sentence names who saved them (the e2e people lookup's name
+    // for admin), not a user id.
+    await page.goto(`/boson/tasks/${encodeURIComponent(seeded.fixtures.settings_task)}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await waitForHydrated(page);
+    const sentence = page.getByTestId("task-detail-settings-sentence");
+    await expect(sentence).toContainText("Changed by Ines Okoro on", { timeout: 60_000 });
+    await expect(sentence).not.toContainText("admin");
   });
 
   test("pw-boson-task-config-sad-decimal-attempts", async ({ page }) => {

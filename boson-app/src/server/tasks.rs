@@ -125,6 +125,14 @@ pub async fn get_task_detail(
             .await
             .map_err(|e| ServerFnError::new(boson_backend::format_task_config_load_error(e)))?;
 
+        let v = ctx
+            .valence()
+            .map_err(|e| ServerFnError::new(format!("Failed to load task config: {e}")))?;
+        let changed_by = crate::config_changes::changed_by(&v, &task_name, config.updated_at)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to load task config: {e}")))?
+            .and_then(|user_id| super::helpers::person_name(&user_id));
+
         // Runs come newest first; the counts use the coordinator's filtered count.
         let task_filter = boson_core::RunFilter {
             task: Some(task_name.clone()),
@@ -150,7 +158,7 @@ pub async fn get_task_detail(
             waiting: summary.jobs_queued,
             runs_24h,
             success_rate_24h_pct: boson_backend::success_rate_pct(runs_24h, success_24h),
-            settings_sentence: boson_backend::settings_sentence(&config),
+            settings_sentence: boson_backend::settings_sentence(&config, changed_by.as_deref()),
             arguments: boson_backend::task_arguments_from_signature(desc.signature_json),
             // Handler error text can hold URLs, account details or personal data, so the
             // recent runs leave it out; the run page shows it.
@@ -280,7 +288,19 @@ pub async fn update_task_config(
         boson_backend::validate_pool_offered(&req, &config.pool, &super::helpers::offered_pools())
             .map_err(|e| ServerFnError::new(e.to_string()))?;
 
-        apply_task_config_update(&mut config, &req, chrono::Utc::now());
+        // Record who saved first, with the same time as the config: the task page credits
+        // them only when the two times match, so a failed config save credits nobody.
+        let now = crate::config_changes::change_time(chrono::Utc::now());
+        let user_id = ctx
+            .session_user_id()
+            .ok_or_else(|| ServerFnError::new("Authentication is required for this action"))?;
+        let v = ctx
+            .valence()
+            .map_err(|e| ServerFnError::new(format!("Failed to update config: {e}")))?;
+        crate::config_changes::record_change(&v, &task_name, user_id, now)
+            .await
+            .map_err(|e| ServerFnError::new(format!("Failed to update config: {e}")))?;
+        apply_task_config_update(&mut config, &req, now);
         backend
             .upsert_task_config(config.clone())
             .await
