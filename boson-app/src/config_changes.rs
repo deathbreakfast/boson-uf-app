@@ -1,15 +1,17 @@
 //! Who last saved a task type's settings, for the task page's "Changed by … on …" sentence.
 //!
 //! [`crate::server::update_task_config`] calls [`record_change`] with the session user, then
-//! saves the config with the same time. Each save is its own row, keyed by task name and that
-//! time ([`change_id`]). [`crate::server::get_task_detail`] calls [`changed_by`], which reads
-//! the row for the config's `updated_at`; with none (the settings changed some other way, such
-//! as at host boot) the page says "Changed on <date>". A row stores a `user` record id, never a
-//! name, and deleting that user clears it (`on_delete: SetNull`).
+//! saves the config with the same time. There's one row per task type (id = task name), so
+//! Boson keeps only the latest saver. [`crate::server::get_task_detail`] calls [`changed_by`],
+//! which names the person only when the row's time matches the config's `updated_at`;
+//! otherwise (the settings changed some other way, such as at host boot) the page says
+//! "Changed on <date>". A row stores a `user` record id, never a name, and deleting that user
+//! clears it (`on_delete: SetNull`).
 //!
-//! Rows are never rewritten by people: creating one needs `changed_by` to be the signed-in
-//! user ([`CHANGED_BY_VIEWER`]), and Valence checks updates against the stored row, so updates
-//! are left to System (the SetNull on user delete).
+//! A save replaces the row: it deletes the previous saver's row, then creates its own.
+//! Creating needs `changed_by` to be the signed-in user ([`CHANGED_BY_VIEWER`]), so no caller
+//! can credit a save to someone else. Valence checks updates against the stored row, so
+//! updates are left to System (the SetNull on user delete).
 //!
 //! Both run as the request's session actor. The server fns check Gauge first: View on the
 //! task type to read, Edit to write.
@@ -36,12 +38,6 @@ pub const CHANGED_BY_VIEWER: valence::PrivacyRule = valence::PrivacyRule {
     check: changed_by_is_viewer,
 };
 
-/// Row id for a save of `task_name`'s settings at `at`: `<task_name>@<unix millis>`.
-#[must_use]
-pub fn change_id(task_name: &str, at: DateTime<Utc>) -> String {
-    format!("{task_name}@{}", at.timestamp_millis())
-}
-
 /// `now` cut to whole milliseconds, so the change row and the task config carry the same
 /// time in any store that keeps milliseconds.
 #[must_use]
@@ -56,12 +52,14 @@ fn bare_user_id(session_user_id: &str) -> &str {
         .unwrap_or(session_user_id)
 }
 
-/// Record that `session_user_id` saved `task_name`'s settings at `at`.
+/// Record that `session_user_id` saved `task_name`'s settings at `at`, replacing the previous
+/// saver's row.
 ///
 /// # Errors
 ///
-/// Valence errors: an actor other than `session_user_id` (the policy refuses it), a save
-/// already recorded for the same task and millisecond, or a failed write.
+/// Valence errors: an actor other than `session_user_id` (the create policy refuses it; the
+/// previous row is already gone by then, so the page falls back to the date), or a failed
+/// read, delete or write.
 pub async fn record_change(
     v: &Valence,
     task_name: &str,
@@ -70,15 +68,21 @@ pub async fn record_change(
 ) -> valence::Result<()> {
     let by = RecordId::new("user", bare_user_id(session_user_id));
     let row = BosonTaskConfigChange::new(Some(by), at)?;
-    BosonTaskConfigChange::upsert(&change_id(task_name, at), row, v, valence::use_!(r#"When someone **saves a task type's settings** on the Boson task page, we **save who saved them and when**: their user id and the time, nothing else. People who can view that task type see the person's name next to the settings, as "Changed by … on …". Deleting the person's account clears their id from this record."#))
+    let previous = BosonTaskConfigChange::get(task_name, v, valence::use_!(r"When someone **saves a task type's settings**, we first **check whether Boson holds a record of who saved them before**, so we can remove it. Only whether that record exists is used here."))
+    .await?;
+    if previous.is_some() {
+        BosonTaskConfigChange::delete_now(task_name, v, valence::use_!(r"When someone **saves a task type's settings** again, we **delete the record of who saved them before**: that person's user id and save time. Boson keeps only the latest saver, the one the task page names."))
+        .await?;
+    }
+    BosonTaskConfigChange::upsert(task_name, row, v, valence::use_!(r#"When someone **saves a task type's settings** on the Boson task page, we **save who saved them and when**: their user id and the time, nothing else. People who can view that task type see the person's name next to the settings, as "Changed by … on …". Deleting the person's account clears their id from this record."#))
         .await?;
     Ok(())
 }
 
 /// User id of whoever saved `task_name`'s settings at `updated_at`, if Boson recorded it.
 ///
-/// `None` when no save was recorded at that time (the settings changed some other way since,
-/// such as at host boot), or the person's account was deleted.
+/// `None` when there's no row, the row's time differs (the settings changed some other way
+/// since, such as at host boot), or the person's account was deleted.
 ///
 /// # Errors
 ///
@@ -88,11 +92,14 @@ pub async fn changed_by(
     task_name: &str,
     updated_at: DateTime<Utc>,
 ) -> valence::Result<Option<String>> {
-    let Some(row) = BosonTaskConfigChange::get(&change_id(task_name, updated_at), v, valence::use_!(r#"On a Boson **task type page**, we **load who last saved the task's settings**: a user id and a time. We read the save that matches the settings on screen, look up that person's name and **show it to people who can view the task type**, as "Changed by … on …". Otherwise the page shows only the date."#))
+    let Some(row) = BosonTaskConfigChange::get(task_name, v, valence::use_!(r#"On a Boson **task type page**, we **load who last saved the task's settings**: a user id and a time. If its time matches the settings on screen, we look up that person's name and **show it to people who can view the task type**, as "Changed by … on …". Otherwise the page shows only the date."#))
     .await?
     else {
         return Ok(None);
     };
+    if row.changed_at().timestamp_millis() != updated_at.timestamp_millis() {
+        return Ok(None);
+    }
     Ok(row.changed_by().map(|id| id.id().to_string()))
 }
 
@@ -176,7 +183,7 @@ mod tests {
             Some("ines".to_string())
         );
 
-        // A later save by someone else is credited to them; a bare session id works too.
+        // A later save by someone else replaces Ines's row; a bare session id works too.
         let later = change_time(at() + chrono::Duration::minutes(5));
         let kenji = as_user(&system, "kenji");
         record_change(&kenji, TASK, "kenji", later)
@@ -186,9 +193,15 @@ mod tests {
             changed_by(&ines, TASK, later).await.expect("read"),
             Some("kenji".to_string())
         );
+        // Only the latest saver is kept: Ines's row is gone.
+        assert_eq!(changed_by(&ines, TASK, at()).await.expect("read"), None);
+        let row = BosonTaskConfigChange::get(TASK, &system, valence::use_!(r"**Test:** Load the task's change record so the config_changes tests can check only the latest saver is kept. CI and developers running the suite only."))
+        .await
+        .expect("get")
+        .expect("row");
         assert_eq!(
-            changed_by(&ines, TASK, at()).await.expect("read"),
-            Some("ines".to_string())
+            row.changed_by().map(|id| id.id().to_string()),
+            Some("kenji".to_string())
         );
     }
 
@@ -213,15 +226,14 @@ mod tests {
         assert!(record_change(&ines, TASK, "kenji", at()).await.is_err());
         assert_eq!(changed_by(&ines, TASK, at()).await.expect("read"), None);
 
-        // Nor rewrite a recorded save, not even her own, to credit someone else.
+        // Replacing a recorded save with someone else's name fails too. The old row is gone
+        // by then, so the page names nobody instead of the wrong person.
         record_change(&ines, TASK, "ines", at())
             .await
             .expect("record");
-        assert!(record_change(&ines, TASK, "kenji", at()).await.is_err());
-        assert_eq!(
-            changed_by(&ines, TASK, at()).await.expect("read"),
-            Some("ines".to_string())
-        );
+        let later = change_time(at() + chrono::Duration::minutes(1));
+        assert!(record_change(&ines, TASK, "kenji", later).await.is_err());
+        assert_eq!(changed_by(&ines, TASK, later).await.expect("read"), None);
     }
 
     #[tokio::test]

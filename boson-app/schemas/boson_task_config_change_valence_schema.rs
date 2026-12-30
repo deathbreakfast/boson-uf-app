@@ -1,14 +1,14 @@
 use valence::prelude::*;
-use valence::privacy_policies::common::{AUTHENTICATED, BLOCK_ALL, SYSTEM_ONLY};
+use valence::privacy_policies::common::{AUTHENTICATED, SYSTEM_ONLY};
 
-/// Who saved a task type's settings, one row per save (id = `<task name>@<unix millis>`).
+/// Who last saved a task type's settings, one row per task type (id = task name).
 valence_schema! {
     BosonTaskConfigChange {
         repository: "https://github.com/unified-field-dev/boson-uf-app",
         table: "boson_task_config_change",
         version: "0.1.0",
         database: crate::config_changes::STORAGE,
-        description: "Who saved a task type's settings and when. One row per save, id = `<task name>@<unix millis>`. Writer: boson_app::server::update_task_config. Reader: boson_app::server::get_task_detail.",
+        description: "Who last saved a task type's settings and when. One row per task type, id = task name; a save deletes the previous row and creates its own. Writer: boson_app::server::update_task_config. Reader: boson_app::server::get_task_detail.",
 
         policies: {
             // The server fns check Gauge first: View on the task type to read, Edit to write.
@@ -18,7 +18,8 @@ valence_schema! {
             // Valence checks updates against the stored row; only System rewrites one (the
             // SetNull when the user is deleted).
             update: { allow: [SYSTEM_ONLY] },
-            delete: { always_block: [BLOCK_ALL] },
+            // A save deletes the previous saver's row before creating its own.
+            delete: { allow: [AUTHENTICATED] },
         },
 
         fields: [
