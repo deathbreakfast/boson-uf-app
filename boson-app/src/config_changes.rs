@@ -94,6 +94,13 @@ mod tests {
         valence::deletion::register_noop_deletion_dispatcher_for_tests();
         valence::clear_for_test();
         let _ = std::any::type_name::<BosonTaskConfigChange>();
+        if std::env::var_os("VALENCE_OWNERSHIP_UNIFIED_FETCH").is_none() {
+            // SAFETY: test harness only; Valence reads this once, before the first ownership
+            // get. The SQLite test backend can't run the unified ownership fetch query.
+            unsafe {
+                std::env::set_var("VALENCE_OWNERSHIP_UNIFIED_FETCH", "0");
+            }
+        }
         let backend: Arc<dyn DatabaseBackend> = Arc::new(
             SqliteBackend::connect_memory()
                 .await
