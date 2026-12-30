@@ -40,8 +40,10 @@ test.describe("pw-boson-tasks", () => {
     await expect(page.getByTestId("task-detail-owner")).toContainText("Echoes its input back.");
     await expect(page.getByTestId("task-detail-stats")).toContainText("Runs (24h)");
     await expect(page.getByTestId("task-detail-stats")).toContainText("Success rate (24h)");
+    // "Changed on <date>" until someone saves the settings; the host-pool spec saves this task
+    // as admin, after which it reads "Changed by Ines Okoro on <date>".
     await expect(page.getByTestId("task-detail-settings-sentence")).toContainText(
-      "Changed on",
+      /Changed (by Ines Okoro )?on /,
     );
     const args = page.getByTestId("task-detail-arguments");
     await expect(args).toContainText("batch");

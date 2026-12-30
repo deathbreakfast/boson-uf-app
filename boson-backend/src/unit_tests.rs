@@ -901,9 +901,24 @@ fn settings_sentence_reads_config_happy_path() {
     config.rate_limit_policy.max_in_flight = 0;
     config.updated_at = Utc.with_ymd_and_hms(2026, 11, 18, 9, 0, 0).unwrap();
     assert_eq!(
-        settings_sentence(&config),
+        settings_sentence(&config, None),
         "Runs on global at priority 1, up to 3 attempts, waiting 1 s then doubling up to 5 min. Changed on Nov 18, 2026."
     );
+    assert_eq!(
+        settings_sentence(&config, Some("Ines Okoro")),
+        "Runs on global at priority 1, up to 3 attempts, waiting 1 s then doubling up to 5 min. Changed by Ines Okoro on Nov 18, 2026."
+    );
+}
+
+#[test]
+fn settings_sentence_blank_name_falls_back_to_date_sad() {
+    let mut config = TaskConfig::default_for("alpha");
+    config.updated_at = Utc.with_ymd_and_hms(2026, 11, 18, 9, 0, 0).unwrap();
+    for blank in ["", "   "] {
+        let s = settings_sentence(&config, Some(blank));
+        assert!(s.ends_with(" Changed on Nov 18, 2026."), "{s}");
+        assert!(!s.contains("Changed by"), "{s}");
+    }
 }
 
 #[test]
@@ -911,7 +926,7 @@ fn settings_sentence_single_attempt_with_limit_sad() {
     let mut config = TaskConfig::default_for("alpha");
     config.retry_policy.max_attempts = 1;
     config.rate_limit_policy.max_in_flight = 10;
-    let s = settings_sentence(&config);
+    let s = settings_sentence(&config, None);
     assert!(s.contains("up to 1 attempt."), "{s}");
     assert!(s.contains("At most 10 waiting or running at once."), "{s}");
 }

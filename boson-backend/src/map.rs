@@ -484,11 +484,15 @@ pub fn retry_schedule_sentence(policy: &RetryPolicyDto) -> String {
     format!("With these values: {list}. {gives_up}")
 }
 
-/// The task's settings in one sentence, ending with when they last changed:
+/// The task's settings in one sentence, ending with who last changed them and when.
+///
 /// "Runs on global at priority 1, up to 3 attempts, waiting 1 s then doubling up to 5 min.
-/// Changed on Nov 18."
+/// Changed by Ines Okoro on Nov 18, 2026."
+///
+/// `changed_by` is the display name of the person who saved the settings at
+/// `config.updated_at`. With no name (or a blank one) the sentence ends "Changed on Nov 18, 2026."
 #[must_use]
-pub fn settings_sentence(config: &TaskConfig) -> String {
+pub fn settings_sentence(config: &TaskConfig, changed_by: Option<&str>) -> String {
     let r = &config.retry_policy;
     let attempts = r.max_attempts.max(1);
     let mut out = format!(
@@ -517,11 +521,15 @@ pub fn settings_sentence(config: &TaskConfig) -> String {
     if limit > 0 {
         let _ = write!(out, " At most {limit} waiting or running at once.");
     }
-    let _ = write!(
-        out,
-        " Changed on {}.",
-        config.updated_at.format("%b %-d, %Y")
-    );
+    let date = config.updated_at.format("%b %-d, %Y");
+    match changed_by.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => {
+            let _ = write!(out, " Changed by {name} on {date}.");
+        }
+        None => {
+            let _ = write!(out, " Changed on {date}.");
+        }
+    }
     out
 }
 

@@ -266,9 +266,15 @@ use leptos_router::{
 use uf_product_macros::uf_app;
 
 mod components;
+/// Who last saved a task type's settings (`boson_task_config_change`).
+#[cfg(feature = "ssr")]
+pub mod config_changes;
 /// Lab-only overrides for `boson-uf-app-e2e` (setters require feature `e2e-lab`).
 pub mod e2e_lab;
 pub mod errors;
+/// Valence models generated from `schemas/`.
+#[cfg(feature = "ssr")]
+pub mod generated;
 mod layout;
 mod lazy_routes;
 /// Client-side live-update hooks (poll tick, placeholder broadcast sources).

@@ -18,6 +18,10 @@
 //!   `purge_queue`.
 //! - The lists (`get_tasks*`, `list_queues`) show every resource with the reader's role in
 //!   `access`, and no numbers where the reader can't View.
+//! - `update_task_config` records who saved the settings in Valence
+//!   ([`crate::config_changes`]); `get_task_detail` reads it back for the "Changed by … on …"
+//!   sentence. The host's Valence router must route the SQLite `default` database for saves;
+//!   when the read fails the page logs it and says "Changed on <date>".
 //! - The dashboard's cross-type panels (`get_needs_attention`, `get_failing_most`) still need
 //!   `BosonAdmin`.
 //!
