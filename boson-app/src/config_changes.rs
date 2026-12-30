@@ -1,7 +1,7 @@
 //! Who last saved a task type's settings, for the task page's "Changed by … on …" sentence.
 //!
 //! [`crate::server::update_task_config`] calls [`record_change`] with the session user, then
-//! saves the config with the same time. There's one row per task type (id = task name), so
+//! saves the config with the same time. There's one row per task type ([`row_id`]), so
 //! Boson keeps only the latest saver. [`crate::server::get_task_detail`] calls [`changed_by`],
 //! which names the person only when the row's time matches the config's `updated_at`;
 //! otherwise (the settings changed some other way, such as at host boot) the page says
@@ -38,6 +38,19 @@ pub const CHANGED_BY_VIEWER: valence::PrivacyRule = valence::PrivacyRule {
     check: changed_by_is_viewer,
 };
 
+/// Row id for `task_name`: `task-` and the name's bytes in hex.
+///
+/// Valence's deletion path only takes ASCII letters, digits, `_`, `-` and `:` in an id, and
+/// task names can hold dots and more, so the name is hex-encoded.
+#[must_use]
+pub fn row_id(task_name: &str) -> String {
+    use std::fmt::Write as _;
+    task_name.bytes().fold(String::from("task-"), |mut id, b| {
+        let _ = write!(id, "{b:02x}");
+        id
+    })
+}
+
 /// `now` cut to whole milliseconds, so the change row and the task config carry the same
 /// time in any store that keeps milliseconds.
 #[must_use]
@@ -66,15 +79,16 @@ pub async fn record_change(
     session_user_id: &str,
     at: DateTime<Utc>,
 ) -> valence::Result<()> {
+    let id = row_id(task_name);
     let by = RecordId::new("user", bare_user_id(session_user_id));
     let row = BosonTaskConfigChange::new(Some(by), at)?;
-    let previous = BosonTaskConfigChange::get(task_name, v, valence::use_!(r"When someone **saves a task type's settings**, we first **check whether Boson holds a record of who saved them before**, so we can remove it. Only whether that record exists is used here."))
+    let previous = BosonTaskConfigChange::get(&id, v, valence::use_!(r"When someone **saves a task type's settings**, we first **check whether Boson holds a record of who saved them before**, so we can remove it. Only whether that record exists is used here."))
     .await?;
     if previous.is_some() {
-        BosonTaskConfigChange::delete_now(task_name, v, valence::use_!(r"When someone **saves a task type's settings** again, we **delete the record of who saved them before**: that person's user id and save time. Boson keeps only the latest saver, the one the task page names."))
+        BosonTaskConfigChange::delete_now(&id, v, valence::use_!(r"When someone **saves a task type's settings** again, we **delete the record of who saved them before**: that person's user id and save time. Boson keeps only the latest saver, the one the task page names."))
         .await?;
     }
-    BosonTaskConfigChange::upsert(task_name, row, v, valence::use_!(r#"When someone **saves a task type's settings** on the Boson task page, we **save who saved them and when**: their user id and the time, nothing else. People who can view that task type see the person's name next to the settings, as "Changed by … on …". Deleting the person's account clears their id from this record."#))
+    BosonTaskConfigChange::upsert(&id, row, v, valence::use_!(r#"When someone **saves a task type's settings** on the Boson task page, we **save who saved them and when**: their user id and the time, nothing else. People who can view that task type see the person's name next to the settings, as "Changed by … on …". Deleting the person's account clears their id from this record."#))
         .await?;
     Ok(())
 }
@@ -92,7 +106,7 @@ pub async fn changed_by(
     task_name: &str,
     updated_at: DateTime<Utc>,
 ) -> valence::Result<Option<String>> {
-    let Some(row) = BosonTaskConfigChange::get(task_name, v, valence::use_!(r#"On a Boson **task type page**, we **load who last saved the task's settings**: a user id and a time. If its time matches the settings on screen, we look up that person's name and **show it to people who can view the task type**, as "Changed by … on …". Otherwise the page shows only the date."#))
+    let Some(row) = BosonTaskConfigChange::get(&row_id(task_name), v, valence::use_!(r#"On a Boson **task type page**, we **load who last saved the task's settings**: a user id and a time. If its time matches the settings on screen, we look up that person's name and **show it to people who can view the task type**, as "Changed by … on …". Otherwise the page shows only the date."#))
     .await?
     else {
         return Ok(None);
@@ -167,6 +181,20 @@ mod tests {
     }
 
     #[test]
+    fn row_id_is_safe_for_any_task_name() {
+        assert_eq!(row_id("orders.sync"), "task-6f72646572732e73796e63");
+        assert_ne!(row_id("a.b"), row_id("a_b"));
+        for name in ["orders.sync", "billing/run now", "ünïcode"] {
+            let id = row_id(name);
+            assert!(
+                id.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ':'),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn change_time_keeps_milliseconds() {
         assert_eq!(at().timestamp_subsec_nanos(), 123_000_000);
     }
@@ -195,7 +223,7 @@ mod tests {
         );
         // Only the latest saver is kept: Ines's row is gone.
         assert_eq!(changed_by(&ines, TASK, at()).await.expect("read"), None);
-        let row = BosonTaskConfigChange::get(TASK, &system, valence::use_!(r"**Test:** Load the task's change record so the config_changes tests can check only the latest saver is kept. CI and developers running the suite only."))
+        let row = BosonTaskConfigChange::get(&row_id(TASK), &system, valence::use_!(r"**Test:** Load the task's change record so the config_changes tests can check only the latest saver is kept. CI and developers running the suite only."))
         .await
         .expect("get")
         .expect("row");

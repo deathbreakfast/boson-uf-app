@@ -1,14 +1,14 @@
 use valence::prelude::*;
 use valence::privacy_policies::common::{AUTHENTICATED, SYSTEM_ONLY};
 
-/// Who last saved a task type's settings, one row per task type (id = task name).
+/// Who last saved a task type's settings, one row per task type (id = `task-<hex of the task name>`).
 valence_schema! {
     BosonTaskConfigChange {
         repository: "https://github.com/unified-field-dev/boson-uf-app",
         table: "boson_task_config_change",
         version: "0.1.0",
         database: crate::config_changes::STORAGE,
-        description: "Who last saved a task type's settings and when. One row per task type, id = task name; a save deletes the previous row and creates its own. Writer: boson_app::server::update_task_config. Reader: boson_app::server::get_task_detail.",
+        description: "Who last saved a task type's settings and when. One row per task type, id = `task-<hex of the task name>`; a save deletes the previous row and creates its own. Writer: boson_app::server::update_task_config. Reader: boson_app::server::get_task_detail.",
 
         policies: {
             // The server fns check Gauge first: View on the task type to read, Edit to write.
