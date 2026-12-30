@@ -15,4 +15,6 @@
 
 use valence::privacy_policies::common::{AUTHENTICATED, BLOCK_ALL};
 
+use crate::config_changes::CHANGED_BY_VIEWER;
+
 include!(concat!(env!("OUT_DIR"), "/generated_models.rs"));

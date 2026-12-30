@@ -125,13 +125,27 @@ pub async fn get_task_detail(
             .await
             .map_err(|e| ServerFnError::new(boson_backend::format_task_config_load_error(e)))?;
 
-        let v = ctx
-            .valence()
-            .map_err(|e| ServerFnError::new(format!("Failed to load task config: {e}")))?;
-        let changed_by = crate::config_changes::changed_by(&v, &task_name, config.updated_at)
-            .await
-            .map_err(|e| ServerFnError::new(format!("Failed to load task config: {e}")))?
-            .and_then(|user_id| super::helpers::person_name(&user_id));
+        // Who saved the settings only adds a name to the sentence, so a Valence failure here
+        // (such as a host that doesn't route SQLite `default`) logs and the page says
+        // "Changed on <date>" instead of failing.
+        let changed_by = match ctx.valence() {
+            Ok(v) => crate::config_changes::changed_by(&v, &task_name, config.updated_at)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let changed_by = match changed_by {
+            Ok(user_id) => user_id.and_then(|user_id| super::helpers::person_name(&user_id)),
+            Err(error) => {
+                tracing::warn!(
+                    operation = "get_task_detail",
+                    task_name = %task_name,
+                    error = %error,
+                    "could not load who last changed the task settings; showing the date only"
+                );
+                None
+            }
+        };
 
         // Runs come newest first; the counts use the coordinator's filtered count.
         let task_filter = boson_core::RunFilter {

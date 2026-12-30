@@ -13,8 +13,9 @@ valence_schema! {
         policies: {
             // The server fns check Gauge first: View on the task type to read, Edit to write.
             read:   { allow: [AUTHENTICATED] },
-            create: { allow: [AUTHENTICATED] },
-            update: { allow: [AUTHENTICATED] },
+            // A person can only record a save as themselves (changed_by == actor).
+            create: { allow: [CHANGED_BY_VIEWER] },
+            update: { allow: [CHANGED_BY_VIEWER] },
             delete: { always_block: [BLOCK_ALL] },
         },
 

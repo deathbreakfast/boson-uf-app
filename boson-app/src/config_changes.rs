@@ -18,6 +18,19 @@ use crate::generated::BosonTaskConfigChange;
 pub const STORAGE: valence::DatabaseFromEngine =
     valence::Database::from_engine("default", valence::SQLITE_ENGINE_ID);
 
+/// True when `viewer` is the user the record credits (`changed_by`), or System.
+fn changed_by_is_viewer(record: &serde_json::Value, viewer: &valence::Actor) -> bool {
+    valence::privacy_policies::owner::check_owner_by_field(record, viewer, "changed_by")
+}
+
+/// Create / update gate for `boson_task_config_change`: a person can only record a save as
+/// themselves, so no Valence caller can credit a save to someone else.
+pub const CHANGED_BY_VIEWER: valence::PrivacyRule = valence::PrivacyRule {
+    name: "boson::CHANGED_BY_VIEWER",
+    description: Some("The row's changed_by is the signed-in user"),
+    check: changed_by_is_viewer,
+};
+
 /// `now` cut to whole milliseconds, so the change row and the task config carry the same
 /// time in any store that keeps milliseconds.
 #[must_use]
@@ -178,6 +191,25 @@ mod tests {
         // The settings changed since (host boot, a code change): don't credit Ines.
         let other = change_time(at() + chrono::Duration::seconds(1));
         assert_eq!(changed_by(&ines, TASK, other).await.expect("read"), None);
+    }
+
+    #[tokio::test]
+    async fn cannot_credit_a_save_to_someone_else_sad_path() {
+        let system = system_valence().await;
+        let ines = as_user(&system, "ines");
+        assert!(record_change(&ines, TASK, "kenji", at()).await.is_err());
+        assert_eq!(changed_by(&ines, TASK, at()).await.expect("read"), None);
+
+        // Nor overwrite an existing row with someone else's name.
+        record_change(&ines, TASK, "ines", at())
+            .await
+            .expect("record");
+        let later = change_time(at() + chrono::Duration::minutes(1));
+        assert!(record_change(&ines, TASK, "kenji", later).await.is_err());
+        assert_eq!(
+            changed_by(&ines, TASK, at()).await.expect("read"),
+            Some("ines".to_string())
+        );
     }
 
     #[tokio::test]
