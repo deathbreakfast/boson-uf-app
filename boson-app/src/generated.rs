@@ -13,7 +13,7 @@
     clippy::nursery
 )]
 
-use valence::privacy_policies::common::{AUTHENTICATED, BLOCK_ALL};
+use valence::privacy_policies::common::{AUTHENTICATED, BLOCK_ALL, SYSTEM_ONLY};
 
 use crate::config_changes::CHANGED_BY_VIEWER;
 
